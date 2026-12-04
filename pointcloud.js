@@ -192,7 +192,7 @@ function getClipBounds(bounds) {
   return result
 }
 
-function drawProject(shader, points, camera, pixelRatio) {
+function drawProject(shader, points, camera, pixelRatio, oit) {
   var axesProject = points.axesProject
 
   var gl         = points.gl
@@ -214,6 +214,7 @@ function drawProject(shader, points, camera, pixelRatio) {
   VIEW_SHAPE[1] = 2.0/gl.drawingBufferHeight
 
   shader.bind()
+  if(oit) setOITUniforms(shader, oit)
   uniforms.view           = view
   uniforms.projection     = projection
   uniforms.screenSize     = VIEW_SHAPE
@@ -311,17 +312,18 @@ var NEG_INFINITY3 = [-1e8, -1e8, -1e8]
 var POS_INFINITY3 = [1e8, 1e8, 1e8]
 var CLIP_GROUP    = [NEG_INFINITY3, POS_INFINITY3]
 
-function drawFull(shader, pshader, points, camera, pixelRatio, transparent, forceDraw) {
+function drawFull(shader, pshader, points, camera, pixelRatio, transparent, forceDraw, oit) {
   var gl = points.gl
 
   if(transparent === points.projectHasAlpha || forceDraw) {
-    drawProject(pshader, points, camera, pixelRatio)
+    drawProject(pshader, points, camera, pixelRatio, oit)
   }
 
   if(transparent === points.hasAlpha || forceDraw) {
 
     shader.bind()
     var uniforms = shader.uniforms
+    if(oit) setOITUniforms(shader, oit)
 
     uniforms.model      = camera.model      || IDENTITY
     uniforms.view       = camera.view       || IDENTITY
@@ -367,6 +369,26 @@ proto.draw = function(camera) {
 proto.drawTransparent = function(camera) {
   var shader = this.useOrtho ? this.orthoShader : this.shader
   drawFull(shader, this.projectShader, this, camera, this.pixelRatio, true, false)
+}
+
+// ---- draw this object into one of the order independent passes ----
+proto.isOIT = true
+
+function setOITUniforms(shader, oit) {
+  var u = shader.uniforms
+  u.oitMap = oit.map
+  u.oitInvSize = oit.invSize
+  u.oitGroup = oit.group
+  if(oit.pass > 0 && oit.anchored) u.oitAnchor = oit.anchorUnit
+  if(oit.pass === 2) {
+    for(var i = 0; i < oit.K / 4; ++i) u['oitTau' + i] = oit.tauUnit + i
+  }
+}
+
+proto.drawOIT = function(camera, oit) {
+  var sh = shaders.getOITShaders(this.gl, oit)
+  var shader = this.useOrtho ? sh.ortho : sh.perspective
+  drawFull(shader, sh.project, this, camera, this.pixelRatio, true, false, oit)
 }
 
 proto.drawPick = function(camera) {

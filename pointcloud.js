@@ -98,6 +98,7 @@ function PointCloud(
   this.pickPerspectiveShader = pickPerspectiveShader
   this.pickOrthoShader       = pickOrthoShader
   this.pickProjectShader     = pickProjectShader
+  this.oitShaders            = {}
   this.points                = []
 
   this._selectResult = new ScatterPlotPickResult(0, [0,0,0])
@@ -192,7 +193,7 @@ function getClipBounds(bounds) {
   return result
 }
 
-function drawProject(shader, points, camera, pixelRatio, oit) {
+function drawProject(shader, points, camera, pixelRatio) {
   var axesProject = points.axesProject
 
   var gl         = points.gl
@@ -214,7 +215,6 @@ function drawProject(shader, points, camera, pixelRatio, oit) {
   VIEW_SHAPE[1] = 2.0/gl.drawingBufferHeight
 
   shader.bind()
-  if(oit) setOITUniforms(shader, oit)
   uniforms.view           = view
   uniforms.projection     = projection
   uniforms.screenSize     = VIEW_SHAPE
@@ -312,18 +312,17 @@ var NEG_INFINITY3 = [-1e8, -1e8, -1e8]
 var POS_INFINITY3 = [1e8, 1e8, 1e8]
 var CLIP_GROUP    = [NEG_INFINITY3, POS_INFINITY3]
 
-function drawFull(shader, pshader, points, camera, pixelRatio, transparent, forceDraw, oit) {
+function drawFull(shader, pshader, points, camera, pixelRatio, transparent, forceDraw) {
   var gl = points.gl
 
   if(transparent === points.projectHasAlpha || forceDraw) {
-    drawProject(pshader, points, camera, pixelRatio, oit)
+    drawProject(pshader, points, camera, pixelRatio)
   }
 
   if(transparent === points.hasAlpha || forceDraw) {
 
     shader.bind()
     var uniforms = shader.uniforms
-    if(oit) setOITUniforms(shader, oit)
 
     uniforms.model      = camera.model      || IDENTITY
     uniforms.view       = camera.view       || IDENTITY
@@ -371,24 +370,35 @@ proto.drawTransparent = function(camera) {
   drawFull(shader, this.projectShader, this, camera, this.pixelRatio, true, false)
 }
 
-// ---- draw this object into one of the order independent passes ----
-proto.isOIT = true
-
 function setOITUniforms(shader, oit) {
-  var u = shader.uniforms
-  u.oitMap = oit.map
-  u.oitInvSize = oit.invSize
-  u.oitGroup = oit.group
-  if(oit.pass > 0 && oit.anchored) u.oitAnchor = oit.anchorUnit
+  shader.bind()
+  var uniforms = shader.uniforms
+  uniforms.oitMap     = oit.depthMap
+  uniforms.oitInvSize = oit.invSize
+  uniforms.oitGroup   = oit.group
+  if(oit.pass > 0 && oit.anchored) {
+    uniforms.oitAnchor = oit.anchorUnit
+  }
   if(oit.pass === 2) {
-    for(var i = 0; i < oit.K / 4; ++i) u['oitTau' + i] = oit.tauUnit + i
+    uniforms.oitOpticalDepth0 = oit.opticalDepthUnit
+    uniforms.oitOpticalDepth1 = oit.opticalDepthUnit + 1
+    uniforms.oitOpticalDepth2 = oit.opticalDepthUnit + 2
+    uniforms.oitOpticalDepth3 = oit.opticalDepthUnit + 3
   }
 }
 
+//Draws one pass of the order independent transparency of gl-plot3d
 proto.drawOIT = function(camera, oit) {
-  var sh = shaders.getOITShaders(this.gl, oit)
-  var shader = this.useOrtho ? sh.ortho : sh.perspective
-  drawFull(shader, sh.project, this, camera, this.pixelRatio, true, false, oit)
+  var mrt = oit.mrt && oit.pass === 1
+  var key = oit.pass + (oit.anchored ? 'a' : '') + (mrt ? 'm' : '')
+  var set = this.oitShaders[key]
+  if(!set) {
+    set = this.oitShaders[key] = shaders.createOIT(this.gl, oit.pass, oit.anchored, mrt)
+  }
+  var shader = this.useOrtho ? set.ortho : set.perspective
+  setOITUniforms(set.project, oit)
+  setOITUniforms(shader, oit)
+  drawFull(shader, set.project, this, camera, this.pixelRatio, true, false)
 }
 
 proto.drawPick = function(camera) {
@@ -866,6 +876,13 @@ proto.dispose = function() {
   this.orthoShader.dispose()
   this.pickPerspectiveShader.dispose()
   this.pickOrthoShader.dispose()
+  for(var key in this.oitShaders) {
+    var set = this.oitShaders[key]
+    set.perspective.dispose()
+    set.ortho.dispose()
+    set.project.dispose()
+  }
+  this.oitShaders = {}
 
   //Vertex array
   this.vao.dispose()

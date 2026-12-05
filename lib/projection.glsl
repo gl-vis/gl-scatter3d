@@ -18,6 +18,9 @@ uniform float scale, pixelRatio;
 varying vec4 interpColor;
 varying vec4 pickId;
 varying vec3 dataCoordinate;
+#ifdef OIT
+varying float oitZ;
+#endif
 
 void main() {
   if (outOfRange(clipBounds[0], clipBounds[1], position)) {
@@ -37,5 +40,8 @@ void main() {
     interpColor = color;
     pickId = id;
     dataCoordinate = dataPosition;
+#ifdef OIT
+    oitZ = (view * (model * vec4(dataPosition, 1))).z;
+#endif
   }
 }

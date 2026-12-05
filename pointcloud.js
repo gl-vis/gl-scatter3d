@@ -98,6 +98,7 @@ function PointCloud(
   this.pickPerspectiveShader = pickPerspectiveShader
   this.pickOrthoShader       = pickOrthoShader
   this.pickProjectShader     = pickProjectShader
+  this.oitAcquired           = false
   this.points                = []
 
   this._selectResult = new ScatterPlotPickResult(0, [0,0,0])
@@ -367,6 +368,36 @@ proto.draw = function(camera) {
 proto.drawTransparent = function(camera) {
   var shader = this.useOrtho ? this.orthoShader : this.shader
   drawFull(shader, this.projectShader, this, camera, this.pixelRatio, true, false)
+}
+
+function setOITUniforms(shader, oit) {
+  shader.bind()
+  var uniforms = shader.uniforms
+  uniforms.oitMap     = oit.depthMap
+  uniforms.oitInvSize = oit.invSize
+  uniforms.oitGroup   = oit.group
+  if(oit.pass > 0 && oit.anchored) {
+    uniforms.oitAnchor = oit.anchorUnit
+  }
+  if(oit.pass === 2) {
+    uniforms.oitOpticalDepth0 = oit.opticalDepthUnit
+    uniforms.oitOpticalDepth1 = oit.opticalDepthUnit + 1
+    uniforms.oitOpticalDepth2 = oit.opticalDepthUnit + 2
+    uniforms.oitOpticalDepth3 = oit.opticalDepthUnit + 3
+  }
+}
+
+//Draws one pass of the order independent transparency of gl-plot3d
+proto.drawOIT = function(camera, oit) {
+  if(!this.oitAcquired) {
+    shaders.acquireOIT(this.gl)
+    this.oitAcquired = true
+  }
+  var set = shaders.getOIT(this.gl, oit.pass, oit.anchored, oit.mrt)
+  var shader = this.useOrtho ? set.ortho : set.perspective
+  setOITUniforms(set.project, oit)
+  setOITUniforms(shader, oit)
+  drawFull(shader, set.project, this, camera, this.pixelRatio, true, false)
 }
 
 proto.drawPick = function(camera) {
@@ -844,6 +875,10 @@ proto.dispose = function() {
   this.orthoShader.dispose()
   this.pickPerspectiveShader.dispose()
   this.pickOrthoShader.dispose()
+  if(this.oitAcquired) {
+    shaders.releaseOIT(this.gl)
+    this.oitAcquired = false
+  }
 
   //Vertex array
   this.vao.dispose()

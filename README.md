@@ -70,6 +70,11 @@ Constructs a scatter plot with the given parameters.  `options` is an object wit
 #### `points.update(options)`
 Updates the scatter plot object.  The parameter `options` has the same properties as the constructor.
 
+## Order independent transparency
+
+#### `points.drawOIT(camera, context)`
+Draws one pass of the order independent transparency of [gl-plot3d](https://github.com/gl-vis/gl-plot3d). A scene with `oit: 'auto'` calls it in place of `drawTransparent(camera)`, and its README describes `context`. The shaders are in `lib/oit-fragment.glsl`. They use 16 depth nodes.
+
 ### Properties
 
 #### `points.opacity`
